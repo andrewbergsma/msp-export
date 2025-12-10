@@ -93,11 +93,23 @@ diff /tmp/mpp.json /tmp/xml.json
 See `docs/PATTERN_DISCOVERY.md` for the reverse-engineering methodology used to decode the MPP binary format.
 
 ## Limitations
+- **Binary parsing varies by file**: MPP record structures vary (172-byte vs 202-byte records observed). XML parsing is more reliable for unknown files.
 - Only tested with MPP14+ files (MS Project 2010 and later)
 - Time-phased data (daily work distribution) not extracted from binary
 - Calendar exception dates use complex GUID encoding (names extracted, dates partial)
 - Resource rates use sparse storage (partial support)
 - No write support
+
+## Binary Format Discovery
+
+Analysis tools in `src/` for reverse-engineering MPP files:
+- `analyze_mpp.py` - Compare MPP structure with XML ground truth
+- `compare_records.py` - Search for known values to identify field offsets
+- `decode_varmeta.py` - Analyze VarMeta structure for string mappings
+- `explore_var2data.py` - Direct scan of variable data for strings
+- `identify_remaining.py` - OLE stream inventory and entity analysis
+
+See `docs/PATTERN_DISCOVERY.md` for methodology.
 
 ## Output JSON Schema
 ```json
