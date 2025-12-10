@@ -93,16 +93,37 @@ diff /tmp/mpp.json /tmp/xml.json
 See `docs/PATTERN_DISCOVERY.md` for the reverse-engineering methodology used to decode the MPP binary format.
 
 ## Limitations
-- **Binary parsing varies by file**: MPP record structures vary (172-byte vs 202-byte records observed). XML parsing is more reliable for unknown files.
+- **Binary parsing varies by file**: MPP record structures vary (172, 193, 202+ bytes observed). XML parsing is more reliable for unknown files.
 - Only tested with MPP14+ files (MS Project 2010 and later)
 - Time-phased data (daily work distribution) not extracted from binary
 - Calendar exception dates use complex GUID encoding (names extracted, dates partial)
 - Resource rates use sparse storage (partial support)
 - No write support
 
+## MPP Version Detection
+
+The `detect_version.py` tool analyzes MPP files to determine:
+- **Version**: From main storage name (e.g., "   114" = MPP14 = Project 2010+)
+- **Record sizes**: Task/Resource/Assignment record byte sizes
+- **Features**: Agile board columns, sprints, labels (Project 2019+)
+
+```bash
+python src/detect_version.py project.mpp
+```
+
+### Known Record Sizes
+| Task Record Size | Format | Notes |
+|-----------------|--------|-------|
+| 172 bytes | Compact | Minimal fields, Downtown Bank test file |
+| 193 bytes | Medium | Some UDFs enabled |
+| 202 bytes | Standard | Full fields, original mpp_reader target |
+
+Record size varies based on which project features are enabled.
+
 ## Binary Format Discovery
 
 Analysis tools in `src/` for reverse-engineering MPP files:
+- `detect_version.py` - Version detection and format analysis
 - `analyze_mpp.py` - Compare MPP structure with XML ground truth
 - `compare_records.py` - Search for known values to identify field offsets
 - `decode_varmeta.py` - Analyze VarMeta structure for string mappings
