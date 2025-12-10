@@ -102,19 +102,80 @@ RESOURCE_TYPE_OFFSET = 70
 RESOURCE_RECORD_SIZE = 120
 
 
-# Task field offsets in FixedData (record size 202)
-TASK_OUTLINE_LEVEL_OFFSET = 18  # int16: 0=project, 1=top level, 2+...
-TASK_CONSTRAINT_DATE_OFFSET = 32  # int32: constraint date (when constraint type set)
-TASK_CONSTRAINT_TYPE_OFFSET = 34  # byte: 0=ASAP, 1=ALAP, 2=MSO, 3=MFO, 4=SNET, 5=SNLT, 6=FNET, 7=FNLT
-TASK_ID_OFFSET = 48  # int32
-TASK_UNIQUE_ID_OFFSET = 52  # int32
-TASK_WORK_OFFSET = 56  # double, divide by 1000 for minutes
-TASK_PRIORITY_OFFSET = 126  # int16, default 500
-TASK_DURATION_OFFSET = 132  # uint32, tenths of minutes
-TASK_START_OFFSET = 144  # uint32, MPP date format
-TASK_FINISH_OFFSET = 148  # uint32, MPP date format
-TASK_SUMMARY_FLAG_OFFSET = 188  # byte: 1=summary task, 0=regular task
+# Task field offsets vary by record size - these are format-specific layouts
+# Format detected at runtime based on record_count and fixed_data size
+
+# 202-byte format (standard MPP14)
+TASK_OFFSETS_202 = {
+    'id': 48,              # int32
+    'unique_id': 52,       # int32
+    'outline_level': 18,   # int16: 0=project, 1=top level, 2+...
+    'constraint_date': 32, # int32
+    'constraint_type': 34, # byte: 0=ASAP, 1=ALAP, 2=MSO, etc.
+    'work': 56,            # double, divide by 1000 for minutes
+    'priority': 126,       # int16, default 500
+    'duration': 132,       # uint32, tenths of minutes
+    'start': 144,          # uint32, MPP date format
+    'finish': 148,         # uint32, MPP date format
+    'summary_flag': 188,   # byte: 1=summary task
+}
+
+# 172-byte format (compact MPP14 - observed in some files)
+TASK_OFFSETS_172 = {
+    'id': 4,               # int32
+    'unique_id': 0,        # int32 (sometimes at offset 8)
+    'outline_level': 146,  # int16
+    'constraint_date': None,  # not yet mapped
+    'constraint_type': None,  # not yet mapped
+    'work': None,          # not yet mapped
+    'priority': 82,        # int16, default 500
+    'duration': 84,        # uint32, tenths of minutes
+    'start': 100,          # uint32, MPP date format
+    'finish': 104,         # uint32, MPP date format
+    'summary_flag': 144,   # byte: 1=summary task
+}
+
+# 193-byte format (medium - observed in some files)
+TASK_OFFSETS_193 = {
+    'id': 48,              # int32 (same as 202)
+    'unique_id': 52,       # int32 (same as 202)
+    'outline_level': 18,   # int16
+    'constraint_date': 32,
+    'constraint_type': 34,
+    'work': 56,            # double
+    'priority': 126,       # int16
+    'duration': 132,       # uint32
+    'start': 144,          # uint32
+    'finish': 148,         # uint32
+    'summary_flag': 179,   # adjusted for shorter record
+}
+
+# Default offsets (202-byte) for backward compatibility
+TASK_OUTLINE_LEVEL_OFFSET = 18
+TASK_CONSTRAINT_DATE_OFFSET = 32
+TASK_CONSTRAINT_TYPE_OFFSET = 34
+TASK_ID_OFFSET = 48
+TASK_UNIQUE_ID_OFFSET = 52
+TASK_WORK_OFFSET = 56
+TASK_PRIORITY_OFFSET = 126
+TASK_DURATION_OFFSET = 132
+TASK_START_OFFSET = 144
+TASK_FINISH_OFFSET = 148
+TASK_SUMMARY_FLAG_OFFSET = 188
 TASK_RECORD_SIZE = 202
+
+
+def get_task_offsets(record_size):
+    """Get field offsets dictionary for the given record size."""
+    if record_size == 172:
+        return TASK_OFFSETS_172
+    elif record_size == 193:
+        return TASK_OFFSETS_193
+    elif record_size >= 200:
+        return TASK_OFFSETS_202
+    else:
+        # Unknown format, return 202 offsets and hope for the best
+        return TASK_OFFSETS_202
 
 # VarMeta field type flags (correlate to XML schema field IDs)
 VARMETA_TASK_NAME = 0x000E
@@ -579,7 +640,7 @@ class MPPReader:
                     except:
                         pass
 
-            offset += 4
+            offset += 1  # Byte-by-byte scan to catch unaligned strings
 
         return names
 
@@ -648,6 +709,7 @@ class MPPReader:
 
         # Read task data streams
         fixed_data = self._read_stream([self.main_storage, 'TBkndTask', 'FixedData'])
+        fixed_meta = self._read_stream([self.main_storage, 'TBkndTask', 'FixedMeta'])
         var2_data = self._read_stream([self.main_storage, 'TBkndTask', 'Var2Data'])
 
         if len(fixed_data) == 0:
@@ -656,31 +718,43 @@ class MPPReader:
         # Extract task names from variable data
         task_names = self._extract_task_names_from_var2data(var2_data)
 
-        # Determine record size by dividing data size by name count
-        # MPP14+ task records are typically 202 bytes
-        if len(task_names) > 0:
-            # Try to find record size that gives us the right count
-            for test_size in [202, 200, 204, 196, 208]:
+        # Determine record size from FixedMeta header (more reliable)
+        record_count = 0
+        record_size = 0
+
+        if len(fixed_meta) >= 12:
+            magic = self._read_uint32(fixed_meta, 0)
+            if magic == 0xfadfadba:
+                record_count = self._read_uint32(fixed_meta, 8)
+                if record_count > 0:
+                    record_size = len(fixed_data) // record_count
+
+        # Fallback to name-based estimation if FixedMeta not available
+        if record_count == 0 and len(task_names) > 0:
+            for test_size in [172, 193, 202, 200, 204, 196, 208]:
                 test_count = len(fixed_data) // test_size
                 if test_count >= len(task_names) and test_count <= len(task_names) + 5:
                     record_size = test_size
                     record_count = test_count
                     break
             else:
-                # Fallback: estimate from name count
                 record_size = len(fixed_data) // (len(task_names) + 1)
                 record_count = len(fixed_data) // record_size
-        else:
+
+        if record_count == 0:
             return tasks
+
+        # Get field offsets for this record size
+        offsets = get_task_offsets(record_size)
 
         # Parse fixed records
         name_index = 0
         for i in range(record_count):
-            offset = i * record_size
-            if offset + record_size > len(fixed_data):
+            data_offset = i * record_size
+            if data_offset + record_size > len(fixed_data):
                 break
 
-            record = fixed_data[offset:offset + record_size]
+            record = fixed_data[data_offset:data_offset + record_size]
 
             # Check first int32 for null marker
             val0 = self._read_int32(record, 0)
@@ -690,46 +764,69 @@ class MPPReader:
                 continue
 
             task = Task()
-            task.id = i
-            task.unique_id = i
+
+            # Read ID and Unique ID using format-specific offsets
+            if offsets['id'] is not None:
+                task.id = self._read_int32(record, offsets['id'])
+            else:
+                task.id = i
+
+            if offsets['unique_id'] is not None:
+                task.unique_id = self._read_int32(record, offsets['unique_id'])
+            else:
+                task.unique_id = i
+
+            # Use record index as fallback if values seem invalid
+            if task.id <= 0:
+                task.id = i
+            if task.unique_id <= 0:
+                task.unique_id = i
 
             # Assign name from extracted strings
             if name_index < len(task_names):
                 task.name = task_names[name_index]
                 name_index += 1
 
-            # Parse outline level from offset 18
-            task.outline_level = self._read_int16(record, TASK_OUTLINE_LEVEL_OFFSET)
+            # Parse outline level
+            if offsets['outline_level'] is not None and offsets['outline_level'] + 2 <= record_size:
+                task.outline_level = self._read_int16(record, offsets['outline_level'])
+                # Sanity check - outline level should be 0-20 typically
+                if task.outline_level < 0 or task.outline_level > 50:
+                    task.outline_level = 0
 
-            # Parse priority from offset 126 (default 500)
-            task.priority = self._read_int16(record, TASK_PRIORITY_OFFSET)
-            if task.priority <= 0:
+            # Parse priority (default 500)
+            if offsets['priority'] is not None and offsets['priority'] + 2 <= record_size:
+                task.priority = self._read_int16(record, offsets['priority'])
+            if task.priority <= 0 or task.priority > 1000:
                 task.priority = 500
 
             # Parse dates from task record
-            task.start = self._read_timestamp(record, TASK_START_OFFSET)
-            task.finish = self._read_timestamp(record, TASK_FINISH_OFFSET)
+            if offsets['start'] is not None and offsets['start'] + 4 <= record_size:
+                task.start = self._read_timestamp(record, offsets['start'])
+            if offsets['finish'] is not None and offsets['finish'] + 4 <= record_size:
+                task.finish = self._read_timestamp(record, offsets['finish'])
 
-            # Parse duration from offset 132 (tenths of minutes)
-            duration_raw = self._read_uint32(record, TASK_DURATION_OFFSET)
-            if duration_raw > 0:
-                task.duration_minutes = duration_raw / 10  # Convert tenths to minutes
+            # Parse duration (tenths of minutes)
+            if offsets['duration'] is not None and offsets['duration'] + 4 <= record_size:
+                duration_raw = self._read_uint32(record, offsets['duration'])
+                if duration_raw > 0 and duration_raw < 100000000:  # Sanity check
+                    task.duration_minutes = duration_raw / 10
 
-            # Parse work from offset 56
-            work_raw = self._read_double(record, TASK_WORK_OFFSET)
-            if work_raw > 0:
-                task.work_minutes = work_raw / 1000  # Convert to minutes
+            # Parse work
+            if offsets['work'] is not None and offsets['work'] + 8 <= record_size:
+                work_raw = self._read_double(record, offsets['work'])
+                if work_raw > 0:
+                    task.work_minutes = work_raw / 1000
 
-            # Parse constraint type from offset 34 (byte: 0-7)
-            if record_size > TASK_CONSTRAINT_TYPE_OFFSET:
-                task.constraint_type = record[TASK_CONSTRAINT_TYPE_OFFSET]
-                # Only read constraint date if constraint type is set (non-ASAP)
-                if task.constraint_type > 0 and record_size > TASK_CONSTRAINT_DATE_OFFSET + 4:
-                    task.constraint_date = self._read_timestamp(record, TASK_CONSTRAINT_DATE_OFFSET)
+            # Parse constraint type
+            if offsets['constraint_type'] is not None and offsets['constraint_type'] < record_size:
+                task.constraint_type = record[offsets['constraint_type']]
+                if offsets['constraint_date'] is not None and task.constraint_type > 0:
+                    task.constraint_date = self._read_timestamp(record, offsets['constraint_date'])
 
-            # Parse summary flag from offset 188
-            if record_size > TASK_SUMMARY_FLAG_OFFSET:
-                task.is_summary = record[TASK_SUMMARY_FLAG_OFFSET] == 1
+            # Parse summary flag
+            if offsets['summary_flag'] is not None and offsets['summary_flag'] < record_size:
+                task.is_summary = record[offsets['summary_flag']] == 1
 
             # Only add tasks with names
             if task.name:
