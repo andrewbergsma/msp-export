@@ -102,67 +102,235 @@ RESOURCE_TYPE_OFFSET = 70
 RESOURCE_RECORD_SIZE = 120
 
 
-# Task field offsets vary by record size - these are format-specific layouts
-# Format detected at runtime based on record_count and fixed_data size
+# =============================================================================
+# MPXJ-Compatible Field Offsets (from FieldMap14.java)
+# =============================================================================
+# These offsets are based on MPXJ's field mappings for MPP14+ files.
+# MPXJ is the authoritative source for Microsoft Project file format parsing.
+#
+# FieldItem format: (Field, Location, DataBlock, Offset, VarDataKey, ...)
+# - DataBlock 0 = FixedData, DataBlock 1 = Fixed2Data
+# - Offset 65535 = VAR_DATA (stored in Var2Data with VarDataKey)
 
-# 202-byte format (standard MPP14)
+# Task Fixed Data offsets (MPP14 - from MPXJ FieldMap14.java)
+# These are the byte offsets within each task's FixedData record
+TASK_OFFSETS_MPXJ = {
+    # Core identification
+    'unique_id': 0,            # int32 - TaskField.UNIQUE_ID
+    'id': 4,                   # int32 - TaskField.ID
+
+    # Scheduling dates
+    'early_finish': 8,         # timestamp - TaskField.EARLY_FINISH
+    'late_start': 12,          # timestamp - TaskField.LATE_START
+    'stop': 16,                # timestamp - TaskField.STOP
+    'resume': 20,              # timestamp - TaskField.RESUME
+
+    # Slack values
+    'free_slack': 24,          # int32 - TaskField.FREE_SLACK
+    'start_slack': 28,         # int32 - TaskField.START_SLACK
+    'finish_slack': 32,        # int32 - TaskField.FINISH_SLACK
+
+    # Hierarchy
+    'parent_unique_id': 36,    # int32 - TaskField.PARENT_TASK_UNIQUE_ID
+    'outline_level': 40,       # int16 - TaskField.OUTLINE_LEVEL
+
+    # Duration fields
+    'scheduled_duration': 42,  # int32 - TaskField.SCHEDULED_DURATION (tenths of minutes)
+    'actual_duration_units': 46,  # int16 - TaskField.ACTUAL_DURATION_UNITS
+    'actual_duration': 48,     # int32 - TaskField.ACTUAL_DURATION
+    'remaining_duration': 52,  # int32 - TaskField.REMAINING_DURATION
+
+    # Constraints
+    'constraint_type': 56,     # int16 - TaskField.CONSTRAINT_TYPE (0=ASAP, 1=ALAP, etc.)
+    'leveling_delay': 58,      # int32 - TaskField.LEVELING_DELAY
+    'leveling_delay_units': 62,  # int16 - TaskField.LEVELING_DELAY_UNITS
+
+    # Scheduled dates
+    'scheduled_start': 64,     # timestamp - TaskField.SCHEDULED_START
+    'scheduled_finish': 68,    # timestamp - TaskField.SCHEDULED_FINISH
+    'actual_start': 72,        # timestamp - TaskField.ACTUAL_START
+    'actual_finish': 76,       # timestamp - TaskField.ACTUAL_FINISH
+    'constraint_date': 80,     # timestamp - TaskField.CONSTRAINT_DATE
+    'resume_no_earlier': 84,   # timestamp - TaskField.RESUME_NO_EARLIER_THAN
+
+    # Priority and progress
+    'priority': 88,            # int16 - TaskField.PRIORITY (0-1000, default 500)
+    'percent_complete': 90,    # int16 - TaskField.PERCENT_COMPLETE
+    'percent_work_complete': 92,  # int16 - TaskField.PERCENT_WORK_COMPLETE
+    'type': 94,                # int16 - TaskField.TYPE
+    'fixed_cost_accrual': 96,  # int16 - TaskField.FIXED_COST_ACCRUAL
+    'created': 98,             # timestamp - TaskField.CREATED
+
+    # More dates
+    'early_start': 106,        # timestamp - TaskField.EARLY_START
+    'late_finish': 110,        # timestamp - TaskField.LATE_FINISH
+    'summary_progress': 114,   # int32 - TaskField.SUMMARY_PROGRESS
+    'calendar_unique_id': 118,  # int32 - TaskField.CALENDAR_UNIQUE_ID
+    'deadline': 122,           # timestamp - TaskField.DEADLINE
+
+    # Work and cost fields (8-byte doubles, stored as milliseconds)
+    'work': 126,               # double - TaskField.WORK (milliseconds)
+    'actual_work': 134,        # double - TaskField.ACTUAL_WORK
+    'remaining_work': 142,     # double - TaskField.REMAINING_WORK
+    'cost': 150,               # double - TaskField.COST
+    'fixed_cost': 158,         # double - TaskField.FIXED_COST
+    'actual_cost': 166,        # double - TaskField.ACTUAL_COST
+    'remaining_cost': 174,     # double - TaskField.REMAINING_COST
+    'baseline_fixed_cost': 198,  # double - TaskField.BASELINE_FIXED_COST
+}
+
+# Backward compatibility aliases
 TASK_OFFSETS_202 = {
-    'id': 48,              # int32
-    'unique_id': 52,       # int32
-    'outline_level': 18,   # int16: 0=project, 1=top level, 2+...
-    'constraint_date': 32, # int32
-    'constraint_type': 34, # byte: 0=ASAP, 1=ALAP, 2=MSO, etc.
-    'work': 56,            # double, divide by 1000 for minutes
-    'priority': 126,       # int16, default 500
-    'duration': 132,       # uint32, tenths of minutes
-    'start': 144,          # uint32, MPP date format
-    'finish': 148,         # uint32, MPP date format
-    'summary_flag': 188,   # byte: 1=summary task
+    'id': TASK_OFFSETS_MPXJ['id'],
+    'unique_id': TASK_OFFSETS_MPXJ['unique_id'],
+    'outline_level': TASK_OFFSETS_MPXJ['outline_level'],
+    'constraint_date': TASK_OFFSETS_MPXJ['constraint_date'],
+    'constraint_type': TASK_OFFSETS_MPXJ['constraint_type'],
+    'work': TASK_OFFSETS_MPXJ['work'],
+    'priority': TASK_OFFSETS_MPXJ['priority'],
+    'duration': TASK_OFFSETS_MPXJ['scheduled_duration'],
+    'start': TASK_OFFSETS_MPXJ['scheduled_start'],
+    'finish': TASK_OFFSETS_MPXJ['scheduled_finish'],
+    'actual_start': TASK_OFFSETS_MPXJ['actual_start'],
+    'actual_finish': TASK_OFFSETS_MPXJ['actual_finish'],
+    'percent_complete': TASK_OFFSETS_MPXJ['percent_complete'],
+    'parent_unique_id': TASK_OFFSETS_MPXJ['parent_unique_id'],
+    'summary_flag': None,  # Summary flag is in FixedMeta, not FixedData
 }
 
-# 172-byte format (compact MPP14 - observed in some files)
-TASK_OFFSETS_172 = {
-    'id': 4,               # int32
-    'unique_id': 0,        # int32 (sometimes at offset 8)
-    'outline_level': 146,  # int16
-    'constraint_date': None,  # not yet mapped
-    'constraint_type': None,  # not yet mapped
-    'work': None,          # not yet mapped
-    'priority': 82,        # int16, default 500
-    'duration': 84,        # uint32, tenths of minutes
-    'start': 100,          # uint32, MPP date format
-    'finish': 104,         # uint32, MPP date format
-    'summary_flag': 144,   # byte: 1=summary task
+# Discovered format for 202-byte records (observed in test_data/Downtown Bank MPP.mpp)
+# These offsets were determined by empirical analysis searching for known values
+# Note: This differs from MPXJ's FieldMap14 offsets because MPXJ uses a complex
+# multi-block system (FixedData + Fixed2Data) with field masking
+TASK_OFFSETS_DISCOVERED = {
+    'unique_id': 0,        # int32 - validated
+    'id': 4,               # int32 - validated
+    'outline_level': 172,  # int16 - validated against XML (1, 2, 3 hierarchy matches)
+    'constraint_date': None,
+    'constraint_type': None,
+    'work': None,          # Work data is in VAR2DATA, not FixedData
+    'priority': 78,        # int16 - validated (found value 500)
+    'duration': 84,        # uint32, tenths of minutes - validated against XML for all tasks
+    'start': 96,           # uint32, MPP date format - validated (found 998642368 = 2025-09-19)
+    'finish': 100,         # uint32, MPP date format
+    'actual_start': 104,   # uint32, MPP date format
+    'actual_finish': 108,  # uint32, MPP date format
+    'percent_complete': 92,  # int16 - validated (found 100)
+    'parent_task_id': None, # Not reliable in binary - derive from outline levels instead
+    'summary_flag': None,  # Not stored; derived from child task detection
 }
+
+# Alias for backward compatibility
+TASK_OFFSETS_172 = TASK_OFFSETS_DISCOVERED
 
 # 193-byte format (medium - observed in some files)
-TASK_OFFSETS_193 = {
-    'id': 48,              # int32 (same as 202)
-    'unique_id': 52,       # int32 (same as 202)
-    'outline_level': 18,   # int16
-    'constraint_date': 32,
-    'constraint_type': 34,
-    'work': 56,            # double
-    'priority': 126,       # int16
-    'duration': 132,       # uint32
-    'start': 144,          # uint32
-    'finish': 148,         # uint32
-    'summary_flag': 179,   # adjusted for shorter record
+TASK_OFFSETS_193 = TASK_OFFSETS_202.copy()
+
+# Default offsets for backward compatibility
+TASK_UNIQUE_ID_OFFSET = TASK_OFFSETS_MPXJ['unique_id']  # 0
+TASK_ID_OFFSET = TASK_OFFSETS_MPXJ['id']  # 4
+TASK_OUTLINE_LEVEL_OFFSET = TASK_OFFSETS_MPXJ['outline_level']  # 40
+TASK_CONSTRAINT_TYPE_OFFSET = TASK_OFFSETS_MPXJ['constraint_type']  # 56
+TASK_CONSTRAINT_DATE_OFFSET = TASK_OFFSETS_MPXJ['constraint_date']  # 80
+TASK_PRIORITY_OFFSET = TASK_OFFSETS_MPXJ['priority']  # 88
+TASK_WORK_OFFSET = TASK_OFFSETS_MPXJ['work']  # 126
+TASK_DURATION_OFFSET = TASK_OFFSETS_MPXJ['scheduled_duration']  # 42
+TASK_START_OFFSET = TASK_OFFSETS_MPXJ['scheduled_start']  # 64
+TASK_FINISH_OFFSET = TASK_OFFSETS_MPXJ['scheduled_finish']  # 68
+TASK_SUMMARY_FLAG_OFFSET = None  # Not in FixedData - derived from outline levels
+TASK_RECORD_SIZE = 202  # Minimum expected size for full field access
+
+# =============================================================================
+# Assignment Fixed Data offsets (MPP14 - from MPXJ FieldMap14.java)
+# =============================================================================
+ASSIGNMENT_OFFSETS_MPXJ = {
+    # Core identification
+    'unique_id': 0,            # int32 - AssignmentField.UNIQUE_ID
+    'task_unique_id': 4,       # int32 - AssignmentField.TASK_UNIQUE_ID
+    'resource_unique_id': 8,   # int32 - AssignmentField.RESOURCE_UNIQUE_ID
+
+    # Dates
+    'start': 12,               # timestamp - AssignmentField.START
+    'finish': 16,              # timestamp - AssignmentField.FINISH
+
+    # Leveling
+    'leveling_delay_units': 28,  # int16 - AssignmentField.LEVELING_DELAY_UNITS
+    'leveling_delay': 30,      # int32 - AssignmentField.LEVELING_DELAY
+    'cost_rate_table': 34,     # int16 - AssignmentField.COST_RATE_TABLE
+
+    # Units and work
+    'variable_rate_units': 44,  # int16 - AssignmentField.VARIABLE_RATE_UNITS
+    'units': 46,               # double - AssignmentField.ASSIGNMENT_UNITS (percentage)
+    'work': 54,                # double - AssignmentField.WORK (milliseconds)
+    'actual_work': 62,         # double - AssignmentField.ACTUAL_WORK
+    'regular_work': 70,        # double - AssignmentField.REGULAR_WORK
+    'remaining_work': 78,      # double - AssignmentField.REMAINING_WORK
+
+    # Cost fields
+    'cost': 86,                # double - AssignmentField.COST
+    'actual_cost': 94,         # double - AssignmentField.ACTUAL_COST
+    'remaining_cost': 102,     # double - AssignmentField.REMAINING_COST
 }
 
-# Default offsets (202-byte) for backward compatibility
-TASK_OUTLINE_LEVEL_OFFSET = 18
-TASK_CONSTRAINT_DATE_OFFSET = 32
-TASK_CONSTRAINT_TYPE_OFFSET = 34
-TASK_ID_OFFSET = 48
-TASK_UNIQUE_ID_OFFSET = 52
-TASK_WORK_OFFSET = 56
-TASK_PRIORITY_OFFSET = 126
-TASK_DURATION_OFFSET = 132
-TASK_START_OFFSET = 144
-TASK_FINISH_OFFSET = 148
-TASK_SUMMARY_FLAG_OFFSET = 188
-TASK_RECORD_SIZE = 202
+# Backward compatibility alias
+ASSN_ID_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['unique_id']  # 0
+ASSN_TASK_ID_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['task_unique_id']  # 4
+ASSN_RESOURCE_ID_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['resource_unique_id']  # 8
+ASSN_START_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['start']  # 12
+ASSN_FINISH_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['finish']  # 16
+ASSN_UNITS_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['units']  # 46
+ASSN_WORK_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['work']  # 54
+ASSN_ACTUAL_WORK_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['actual_work']  # 62
+ASSN_REMAINING_WORK_OFFSET = ASSIGNMENT_OFFSETS_MPXJ['remaining_work']  # 78
+
+# =============================================================================
+# Resource Fixed Data offsets (MPP14 - from MPXJ FieldMap14.java)
+# =============================================================================
+RESOURCE_OFFSETS_MPXJ = {
+    # Core identification
+    'unique_id': 0,            # int32 - ResourceField.UNIQUE_ID
+    'id': 4,                   # int32 - ResourceField.ID
+
+    # Rate units
+    'standard_rate_units': 8,  # int16 - ResourceField.STANDARD_RATE_UNITS
+    'overtime_rate_units': 10, # int16 - ResourceField.OVERTIME_RATE_UNITS
+    'accrue_at': 12,           # int16 - ResourceField.ACCRUE_AT
+    'workgroup': 14,           # int16 - ResourceField.WORKGROUP
+
+    # Availability
+    'available_from': 20,      # timestamp - ResourceField.AVAILABLE_FROM
+    'available_to': 24,        # timestamp - ResourceField.AVAILABLE_TO
+
+    # Rates (doubles)
+    'standard_rate': 28,       # double - ResourceField.STANDARD_RATE
+    'overtime_rate': 36,       # double - ResourceField.OVERTIME_RATE
+    'max_units': 44,           # double - ResourceField.MAX_UNITS
+
+    # Work and cost (doubles)
+    'work': 52,                # double - ResourceField.WORK
+    'actual_work': 60,         # double - ResourceField.ACTUAL_WORK
+    'baseline_work': 68,       # double - ResourceField.BASELINE_WORK
+    'overtime_work': 76,       # double - ResourceField.OVERTIME_WORK
+    'cost_per_use': 84,        # double - ResourceField.COST_PER_USE
+    'remaining_work': 92,      # double - ResourceField.REMAINING_WORK
+    'regular_work': 100,       # double - ResourceField.REGULAR_WORK
+    'actual_overtime_work': 108,  # double - ResourceField.ACTUAL_OVERTIME_WORK
+    'remaining_overtime_work': 116,  # double - ResourceField.REMAINING_OVERTIME_WORK
+    'peak': 124,               # double - ResourceField.PEAK
+
+    # Cost fields
+    'actual_cost': 132,        # double - ResourceField.ACTUAL_COST
+    'cost': 140,               # double - ResourceField.COST
+    'baseline_cost': 148,      # double - ResourceField.BASELINE_COST
+    'remaining_cost': 156,     # double - ResourceField.REMAINING_COST
+    'overtime_cost': 164,      # double - ResourceField.OVERTIME_COST
+    'actual_overtime_cost': 172,  # double - ResourceField.ACTUAL_OVERTIME_COST
+    'remaining_overtime_cost': 180,  # double - ResourceField.REMAINING_OVERTIME_COST
+}
+
+# Resource type is determined from FixedMeta bit flags, not FixedData
+# Project 2010: metaData[9] & 0x02 != 0 -> Work
+# Project 2013+: metaData[12] & 0x10 != 0 -> Work
 
 
 def get_task_offsets(record_size):
@@ -599,9 +767,98 @@ class MPPReader:
 
         return record_count, data_size
 
+    def _parse_fixed_meta_offsets(self, meta_data: bytes, item_size: int = 47) -> list[int]:
+        """
+        Parse FixedMeta to get the offsets into FixedData for each item.
+
+        MPXJ uses offset-based reading: each FixedMeta item (47 bytes for tasks)
+        contains the offset of its corresponding FixedData record at bytes 4-7.
+
+        Args:
+            meta_data: Raw FixedMeta stream bytes
+            item_size: Size of each meta item (47 for tasks, 37 for resources, 34 for assignments)
+
+        Returns:
+            List of offsets into FixedData for each item
+        """
+        if len(meta_data) < 16:
+            return []
+
+        magic = self._read_uint32(meta_data, 0)
+        if magic != 0xfadfadba:
+            return []
+
+        header_size = 16
+        adjusted_item_count = (len(meta_data) - header_size) // item_size
+
+        offsets = []
+        for i in range(adjusted_item_count):
+            meta_offset = header_size + (i * item_size)
+            if meta_offset + 8 <= len(meta_data):
+                # MPXJ: itemOffset = ByteArrayHelper.getInt(metaData, 4)
+                item_offset = self._read_uint32(meta_data, meta_offset + 4)
+                offsets.append(item_offset)
+
+        return offsets
+
+    def _parse_var_meta(self, var_meta: bytes, var2_data: bytes,
+                         var_type: int = 14) -> dict[int, str]:
+        """
+        Parse VarMeta12 format to extract strings by unique ID.
+
+        VarMeta12 structure:
+        - Header (24 bytes): magic, unknown1, item_count, unknown2, unknown3, data_size
+        - Entries (12 bytes each): unique_id(4), offset(4), type(2), unknown(2)
+
+        Args:
+            var_meta: VarMeta stream bytes
+            var2_data: Var2Data stream bytes
+            var_type: Type ID to extract (14 = NAME for tasks/resources)
+
+        Returns:
+            Dictionary mapping unique_id to string value
+        """
+        result: dict[int, str] = {}
+
+        if len(var_meta) < 24:
+            return result
+
+        # Parse header
+        magic = self._read_uint32(var_meta, 0)
+        if magic != 0xFADFADBA and magic != 0:
+            return result
+
+        item_count = self._read_uint32(var_meta, 8)
+
+        # Parse entries
+        for i in range(item_count):
+            entry_offset = 24 + (i * 12)
+            if entry_offset + 12 > len(var_meta):
+                break
+
+            uid = self._read_int32(var_meta, entry_offset)
+            data_offset = self._read_int32(var_meta, entry_offset + 4)
+            entry_type = self._read_int16(var_meta, entry_offset + 8)
+
+            if entry_type == var_type and data_offset >= 0:
+                # Read string from Var2Data
+                if data_offset + 4 <= len(var2_data):
+                    size = self._read_int32(var2_data, data_offset)
+                    if 0 < size < 2000 and data_offset + 4 + size <= len(var2_data):
+                        try:
+                            text = var2_data[data_offset + 4:data_offset + 4 + size]
+                            name = text.decode('utf-16-le', errors='ignore').rstrip('\x00')
+                            if name:
+                                result[uid] = name
+                        except:
+                            pass
+
+        return result
+
     def _extract_task_names_from_var2data(self, var2_data: bytes) -> list[str]:
         """
-        Extract task names from Var2Data.
+        Legacy: Extract task names from Var2Data by scanning.
+        Used as fallback when VarMeta parsing fails.
 
         Task names are length-prefixed UTF-16LE strings. We filter for:
         - At least 3 characters (excluding short garbage)
@@ -704,86 +961,88 @@ class MPPReader:
         return project
 
     def _read_tasks(self) -> list[Task]:
-        """Read task data from the MPP file."""
+        """Read task data from the MPP file.
+
+        Uses MPXJ-compatible offset-based reading:
+        - FixedMeta contains 47-byte items with offset into FixedData at bytes 4-7
+        - First 3 items are header/null records (skipped by MPXJ)
+        - Actual task records are 202 bytes with discovered field offsets
+        - VarMeta maps unique_id to string offsets in Var2Data (type 14 = NAME)
+        """
         tasks = []
 
         # Read task data streams
         fixed_data = self._read_stream([self.main_storage, 'TBkndTask', 'FixedData'])
         fixed_meta = self._read_stream([self.main_storage, 'TBkndTask', 'FixedMeta'])
         var2_data = self._read_stream([self.main_storage, 'TBkndTask', 'Var2Data'])
+        var_meta = self._read_stream([self.main_storage, 'TBkndTask', 'VarMeta'])
 
         if len(fixed_data) == 0:
             return tasks
 
-        # Extract task names from variable data
-        task_names = self._extract_task_names_from_var2data(var2_data)
+        # Parse VarMeta to get id→name mapping (type 14 = NAME)
+        # Note: VarMeta "unique ID" field is actually task ID (display order)
+        id_to_name = self._parse_var_meta(var_meta, var2_data, var_type=14)
 
-        # Determine record size from FixedMeta header (more reliable)
-        record_count = 0
-        record_size = 0
+        # Fallback: extract names by scanning if VarMeta parsing yields nothing
+        if not id_to_name:
+            task_names = self._extract_task_names_from_var2data(var2_data)
+        else:
+            task_names = []
 
-        if len(fixed_meta) >= 12:
-            magic = self._read_uint32(fixed_meta, 0)
-            if magic == 0xfadfadba:
-                record_count = self._read_uint32(fixed_meta, 8)
-                if record_count > 0:
-                    record_size = len(fixed_data) // record_count
+        # Get offsets from FixedMeta (MPXJ uses 47-byte meta items for tasks)
+        item_offsets = self._parse_fixed_meta_offsets(fixed_meta, item_size=47)
 
-        # Fallback to name-based estimation if FixedMeta not available
-        if record_count == 0 and len(task_names) > 0:
-            for test_size in [172, 193, 202, 200, 204, 196, 208]:
-                test_count = len(fixed_data) // test_size
-                if test_count >= len(task_names) and test_count <= len(task_names) + 5:
-                    record_size = test_size
-                    record_count = test_count
-                    break
-            else:
-                record_size = len(fixed_data) // (len(task_names) + 1)
-                record_count = len(fixed_data) // record_size
+        if not item_offsets:
+            # Fallback to old method if FixedMeta parsing fails
+            return self._read_tasks_fallback(fixed_data, fixed_meta, task_names)
 
-        if record_count == 0:
-            return tasks
+        # Skip first 3 items (header/null records per MPXJ)
+        # MPXJ: "First three items are not tasks, so let's skip them"
+        skip_count = 3
 
-        # Get field offsets for this record size
-        offsets = get_task_offsets(record_size)
+        # Use discovered field offsets (validated against test file)
+        # Note: TASK_OFFSETS_MPXJ doesn't work because MPXJ uses a complex
+        # multi-block system with Fixed2Data that we don't fully implement
+        offsets = TASK_OFFSETS_DISCOVERED
 
-        # Parse fixed records
+        # Parse fixed records using offsets from FixedMeta
         name_index = 0
-        for i in range(record_count):
-            data_offset = i * record_size
-            if data_offset + record_size > len(fixed_data):
-                break
+        for i, data_offset in enumerate(item_offsets):
+            if i < skip_count:
+                continue  # Skip header items
+
+            # Calculate record size from next offset (or end of data)
+            if i + 1 < len(item_offsets):
+                record_size = item_offsets[i + 1] - data_offset
+            else:
+                record_size = len(fixed_data) - data_offset
+
+            if data_offset + record_size > len(fixed_data) or record_size <= 0:
+                continue
 
             record = fixed_data[data_offset:data_offset + record_size]
 
-            # Check first int32 for null marker
-            val0 = self._read_int32(record, 0)
-
-            # Skip null/deleted records (marked with -65536 or 0xFFFF0000)
-            if val0 == -65536:
+            # Skip null task blocks (16 bytes per MPXJ)
+            if record_size <= 16:
                 continue
 
             task = Task()
 
-            # Read ID and Unique ID using format-specific offsets
-            if offsets['id'] is not None:
-                task.id = self._read_int32(record, offsets['id'])
-            else:
-                task.id = i
+            # Read Unique ID and ID using discovered offsets (0, 4)
+            task.unique_id = self._read_int32(record, offsets['unique_id'])
+            task.id = self._read_int32(record, offsets['id'])
 
-            if offsets['unique_id'] is not None:
-                task.unique_id = self._read_int32(record, offsets['unique_id'])
-            else:
-                task.unique_id = i
+            # MPXJ uses unique_id=0 for project summary task, skip it
+            if task.unique_id == 0 or task.id == 0:
+                continue
 
-            # Use record index as fallback if values seem invalid
-            if task.id <= 0:
-                task.id = i
-            if task.unique_id <= 0:
-                task.unique_id = i
-
-            # Assign name from extracted strings
-            if name_index < len(task_names):
+            # Look up name by task ID from VarMeta mapping
+            # Note: VarMeta uses task ID (display order), not unique_id
+            if id_to_name:
+                task.name = id_to_name.get(task.id, '')
+            elif name_index < len(task_names):
+                # Fallback: sequential name assignment
                 task.name = task_names[name_index]
                 name_index += 1
 
@@ -794,47 +1053,159 @@ class MPPReader:
                 if task.outline_level < 0 or task.outline_level > 50:
                     task.outline_level = 0
 
-            # Parse priority (default 500)
-            if offsets['priority'] is not None and offsets['priority'] + 2 <= record_size:
+            # Parse priority (default 500) - MPXJ offset 88
+            if offsets.get('priority') is not None and offsets['priority'] + 2 <= record_size:
                 task.priority = self._read_int16(record, offsets['priority'])
             if task.priority <= 0 or task.priority > 1000:
                 task.priority = 500
 
-            # Parse dates from task record
-            if offsets['start'] is not None and offsets['start'] + 4 <= record_size:
+            # Parse percent complete - MPXJ offset 90
+            if offsets.get('percent_complete') is not None and offsets['percent_complete'] + 2 <= record_size:
+                task.percent_complete = self._read_int16(record, offsets['percent_complete'])
+
+            # Parse scheduled dates from task record - MPXJ offsets 64, 68
+            if offsets.get('start') is not None and offsets['start'] + 4 <= record_size:
                 task.start = self._read_timestamp(record, offsets['start'])
-            if offsets['finish'] is not None and offsets['finish'] + 4 <= record_size:
+            if offsets.get('finish') is not None and offsets['finish'] + 4 <= record_size:
                 task.finish = self._read_timestamp(record, offsets['finish'])
 
-            # Parse duration (tenths of minutes)
-            if offsets['duration'] is not None and offsets['duration'] + 4 <= record_size:
+            # Parse actual dates - MPXJ offsets 72, 76
+            if offsets.get('actual_start') is not None and offsets['actual_start'] + 4 <= record_size:
+                task.actual_start = self._read_timestamp(record, offsets['actual_start'])
+            if offsets.get('actual_finish') is not None and offsets['actual_finish'] + 4 <= record_size:
+                task.actual_finish = self._read_timestamp(record, offsets['actual_finish'])
+
+            # Parse duration (tenths of minutes) - MPXJ offset 42
+            if offsets.get('duration') is not None and offsets['duration'] + 4 <= record_size:
                 duration_raw = self._read_uint32(record, offsets['duration'])
                 if duration_raw > 0 and duration_raw < 100000000:  # Sanity check
                     task.duration_minutes = duration_raw / 10
 
-            # Parse work
-            if offsets['work'] is not None and offsets['work'] + 8 <= record_size:
+            # Parse work (MPXJ stores as milliseconds) - MPXJ offset 126
+            if offsets.get('work') is not None and offsets['work'] + 8 <= record_size:
                 work_raw = self._read_double(record, offsets['work'])
                 if work_raw > 0:
-                    task.work_minutes = work_raw / 1000
+                    # MPXJ work is in milliseconds, convert to minutes
+                    task.work_minutes = work_raw / 60000
 
-            # Parse constraint type
-            if offsets['constraint_type'] is not None and offsets['constraint_type'] < record_size:
-                task.constraint_type = record[offsets['constraint_type']]
-                if offsets['constraint_date'] is not None and task.constraint_type > 0:
+            # Parse constraint type - MPXJ offset 56 (int16, not byte)
+            if offsets.get('constraint_type') is not None and offsets['constraint_type'] + 2 <= record_size:
+                task.constraint_type = self._read_int16(record, offsets['constraint_type'])
+                # Parse constraint date if constraint is set - MPXJ offset 80
+                if offsets.get('constraint_date') is not None and task.constraint_type > 0:
                     task.constraint_date = self._read_timestamp(record, offsets['constraint_date'])
 
-            # Parse summary flag
-            if offsets['summary_flag'] is not None and offsets['summary_flag'] < record_size:
+            # Parse parent task ID - discovered offset 142 (int16)
+            if offsets.get('parent_task_id') is not None and offsets['parent_task_id'] + 2 <= record_size:
+                parent_id = self._read_int16(record, offsets['parent_task_id'])
+                if parent_id > 0:
+                    task.parent_task_id = parent_id
+            # Fallback to MPXJ offset for parent_unique_id
+            elif offsets.get('parent_unique_id') is not None and offsets['parent_unique_id'] + 4 <= record_size:
+                parent_uid = self._read_int32(record, offsets['parent_unique_id'])
+                if parent_uid > 0:
+                    task.parent_task_id = parent_uid
+
+            # Parse summary flag if available (172-byte format has it at offset 144)
+            if offsets.get('summary_flag') is not None and offsets['summary_flag'] < record_size:
                 task.is_summary = record[offsets['summary_flag']] == 1
 
             # Only add tasks with names
             if task.name:
                 tasks.append(task)
 
+        # Sort tasks by unique_id to get correct WBS order
+        # The unique_id field represents the sequential WBS order in MPP files
+        tasks.sort(key=lambda t: t.unique_id)
+
         # Calculate is_summary and parent_task_id based on outline levels
         self._calculate_task_hierarchy(tasks)
 
+        return tasks
+
+    def _read_tasks_fallback(self, fixed_data: bytes, fixed_meta: bytes,
+                              task_names: list[str]) -> list[Task]:
+        """Fallback task reading for files where FixedMeta parsing fails.
+
+        Uses fixed record size detection instead of offset-based reading.
+        """
+        tasks = []
+
+        # Parse record count from FixedMeta
+        record_count, _ = self._parse_fixed_meta(fixed_meta)
+        if record_count == 0:
+            return tasks
+
+        # Detect record size
+        usable_size = len(fixed_data) - 16  # Skip header
+        record_size = usable_size // record_count if record_count > 0 else 172
+
+        # Select appropriate offsets based on record size
+        if record_size >= 200:
+            offsets = TASK_OFFSETS_202
+        elif record_size >= 190:
+            offsets = TASK_OFFSETS_193
+        else:
+            offsets = TASK_OFFSETS_172
+
+        header_offset = 16
+        name_index = 0
+
+        for i in range(record_count):
+            record_offset = header_offset + (i * record_size)
+            if record_offset + record_size > len(fixed_data):
+                break
+
+            record = fixed_data[record_offset:record_offset + record_size]
+            task = Task()
+
+            # Read IDs
+            task.unique_id = self._read_int32(record, offsets['unique_id'])
+            task.id = self._read_int32(record, offsets['id'])
+
+            # Skip summary/null tasks
+            if task.unique_id == 0 or task.id == 0:
+                continue
+
+            # Assign name
+            if name_index < len(task_names):
+                task.name = task_names[name_index]
+                name_index += 1
+
+            # Parse outline level
+            if offsets['outline_level'] is not None and offsets['outline_level'] + 2 <= record_size:
+                task.outline_level = self._read_int16(record, offsets['outline_level'])
+                if task.outline_level < 0 or task.outline_level > 50:
+                    task.outline_level = 0
+
+            # Parse priority
+            if offsets.get('priority') is not None and offsets['priority'] + 2 <= record_size:
+                task.priority = self._read_int16(record, offsets['priority'])
+            if task.priority <= 0 or task.priority > 1000:
+                task.priority = 500
+
+            # Parse dates
+            if offsets.get('start') is not None and offsets['start'] + 4 <= record_size:
+                task.start = self._read_timestamp(record, offsets['start'])
+            if offsets.get('finish') is not None and offsets['finish'] + 4 <= record_size:
+                task.finish = self._read_timestamp(record, offsets['finish'])
+
+            # Parse duration
+            if offsets.get('duration') is not None and offsets['duration'] + 4 <= record_size:
+                duration_raw = self._read_uint32(record, offsets['duration'])
+                if 0 < duration_raw < 100000000:
+                    task.duration_minutes = duration_raw / 10
+
+            # Parse work (milliseconds to minutes)
+            if offsets.get('work') is not None and offsets['work'] + 8 <= record_size:
+                work_raw = self._read_double(record, offsets['work'])
+                if work_raw > 0:
+                    task.work_minutes = work_raw / 60000
+
+            if task.name:
+                tasks.append(task)
+
+        self._calculate_task_hierarchy(tasks)
         return tasks
 
     def _calculate_task_hierarchy(self, tasks: list[Task]) -> None:
@@ -963,7 +1334,19 @@ class MPPReader:
         return result
 
     def _read_assignments(self) -> list[Assignment]:
-        """Read assignment data from the MPP file."""
+        """Read assignment data from the MPP file.
+
+        Uses MPXJ-compatible offsets from FieldMap14.java:
+        - unique_id: offset 0 (int32)
+        - task_unique_id: offset 4 (int32)
+        - resource_unique_id: offset 8 (int32)
+        - start: offset 12 (timestamp)
+        - finish: offset 16 (timestamp)
+        - units: offset 46 (double)
+        - work: offset 54 (double, milliseconds)
+        - actual_work: offset 62 (double)
+        - remaining_work: offset 78 (double)
+        """
         assignments = []
 
         fixed_meta = self._read_stream([self.main_storage, 'TBkndAssn', 'FixedMeta'])
@@ -975,7 +1358,7 @@ class MPPReader:
 
         record_size = len(fixed_data) // record_count if record_count > 0 else 0
 
-        # Parse each assignment record
+        # Parse each assignment record using MPXJ offsets
         for i in range(record_count):
             offset = i * record_size
             if offset + record_size > len(fixed_data):
@@ -983,14 +1366,10 @@ class MPPReader:
 
             record = fixed_data[offset:offset + record_size]
 
-            # Based on our analysis of MPP14+ files:
-            # offset 0: assignment ID (int32)
-            # offset 4: task ID (int32)
-            # offset 8: resource ID (int32) - -65535 if unassigned
-            # offset 20: work value (double) - stored as tenths of minutes * 100
-            assn_id = self._read_int32(record, 0)
-            task_id = self._read_int32(record, 4)
-            resource_id = self._read_int32(record, 8)
+            # MPXJ offsets for core identification
+            assn_id = self._read_int32(record, ASSN_ID_OFFSET)  # 0
+            task_id = self._read_int32(record, ASSN_TASK_ID_OFFSET)  # 4
+            resource_id = self._read_int32(record, ASSN_RESOURCE_ID_OFFSET)  # 8
 
             # Skip invalid/unassigned
             if resource_id < 0 or resource_id == 65535:
@@ -1002,38 +1381,41 @@ class MPPReader:
             if resource_id not in self._resource_names:
                 continue
 
-            # Read work value from FixedData at offset 20
-            # Work is stored as double: value / 60000 = hours
-            work_raw = self._read_double(record, 20)
-            work_hours = work_raw / 60000 if work_raw > 0 else 0.0
-            work_minutes = work_hours * 60
-
             assignment = Assignment()
             assignment.id = assn_id
             assignment.unique_id = assn_id
             assignment.task_id = task_id
             assignment.resource_id = resource_id
-            assignment.work_minutes = work_minutes
 
-            # Read units (resource allocation percentage) from offset 16
-            # Stored as float32, value ~6.11 corresponds to 100% (default)
-            # The exact encoding is: 1.0 = 100% allocation
-            # Note: This field may use sparse storage in some files
-            if record_size >= 20:
-                units_raw = struct.unpack_from('<f', record, 16)[0] if len(record) >= 20 else 0
-                # Convert from MPP internal format to decimal (1.0 = 100%)
-                # The value 6.11 appears to be a flag, treat as 100%
-                if units_raw > 5.0 and units_raw < 7.0:
-                    assignment.units = 1.0  # Default 100%
-                elif units_raw > 0:
+            # Read work value from MPXJ offset 54 (double, milliseconds)
+            if record_size >= ASSN_WORK_OFFSET + 8:
+                work_raw = self._read_double(record, ASSN_WORK_OFFSET)
+                if work_raw > 0:
+                    # MPXJ stores work in milliseconds, convert to minutes
+                    assignment.work_minutes = work_raw / 60000
+
+            # Read actual work from MPXJ offset 62
+            if record_size >= ASSN_ACTUAL_WORK_OFFSET + 8:
+                actual_work_raw = self._read_double(record, ASSN_ACTUAL_WORK_OFFSET)
+                if actual_work_raw > 0:
+                    assignment.actual_work_minutes = actual_work_raw / 60000
+
+            # Read units (resource allocation) from MPXJ offset 46 (double)
+            # MPXJ stores units as a double, 1.0 = 100% allocation
+            if record_size >= ASSN_UNITS_OFFSET + 8:
+                units_raw = self._read_double(record, ASSN_UNITS_OFFSET)
+                if units_raw > 0:
                     assignment.units = units_raw
                 else:
                     assignment.units = 1.0  # Default to 100%
+            else:
+                assignment.units = 1.0  # Default to 100%
 
-            # Parse assignment dates
-            # Offset 52: Start date, Offset 56: Finish date
-            assignment.start = self._read_timestamp(record, 52)
-            assignment.finish = self._read_timestamp(record, 56)
+            # Parse assignment dates using MPXJ offsets (12, 16)
+            if record_size >= ASSN_START_OFFSET + 4:
+                assignment.start = self._read_timestamp(record, ASSN_START_OFFSET)
+            if record_size >= ASSN_FINISH_OFFSET + 4:
+                assignment.finish = self._read_timestamp(record, ASSN_FINISH_OFFSET)
 
             assignments.append(assignment)
 
